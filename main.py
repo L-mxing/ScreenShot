@@ -1,0 +1,182 @@
+import os
+import sys
+import tkinter as tk
+from tkinter import ttk
+
+_HERE = os.path.dirname(os.path.abspath(__file__))  # 当前文件所在目录
+# 检查当前目录是否在 sys.path 中，如果不在，则添加到 sys.path 中
+if _HERE not in sys.path:
+    sys.path.insert(0, _HERE)
+
+
+class ScreenshotApp:
+    """
+    截图工具的**界面层** —— 依赖 tkinter。
+    """
+
+    def __init__(self, root: tk.Tk):
+        self.root = root
+        self.root.title("截图工具")
+        self.root.geometry("340x588")
+        self.root.resizable(False, False)
+
+        # ---------- 状态变量 ----------
+        self.var_x1 = tk.StringVar(value="")
+        self.var_y1 = tk.StringVar(value="")
+        self.var_x2 = tk.StringVar(value="")
+        self.var_y2 = tk.StringVar(value="")
+
+        # 坐标转换输出标签变量
+        self.var_size = tk.StringVar(value="坐标转换：--")
+
+        # 状态栏变量
+        self.var_status = tk.StringVar(value="就绪")
+        self.var_topmost = tk.BooleanVar(value=False)
+
+        self._build_ui()
+
+    # ================= 界面构建 =================
+    def _build_ui(self):
+        """界面构建"""
+        pad = dict(padx=5, pady=0)
+        main_w = ttk.Frame(self.root, padding=12)
+        main_w.pack(fill='both', expand=True)
+
+        # 1. ------------- 截图区域 --------------
+        region_frame = ttk.LabelFrame(main_w, text="截图区域（屏幕坐标 / 像素）", padding=10)
+        region_frame.pack(fill='x', pady=(0, 6))
+
+        # 输入坐标校验
+        coord_vcmd = (self.root.register(self._validate_coord), "%P")
+
+        def coord_entry(var):
+            return ttk.Entry(
+                region_frame, textvariable=var, width=5,
+                validate="key", validatecommand=coord_vcmd
+            )
+
+        e_x1, e_y1 = coord_entry(self.var_x1), coord_entry(self.var_y1)
+        e_x2, e_y2 = coord_entry(self.var_x2), coord_entry(self.var_y2)
+
+        # 1.1 坐标标签
+        ttk.Label(region_frame, text="X1").grid(row=0, column=0, **pad)
+        ttk.Label(region_frame, text="Y1").grid(row=0, column=1, **pad)
+        ttk.Label(region_frame, text="X2").grid(row=0, column=2, **pad)
+        ttk.Label(region_frame, text="Y2").grid(row=0, column=3, **pad)
+
+        # 1.2 输入框
+        e_x1.grid(row=1, column=0, **pad)
+        e_y1.grid(row=1, column=1, **pad)
+        e_x2.grid(row=1, column=2, **pad)
+        e_y2.grid(row=1, column=3, **pad)
+
+        # 1.3 拾取坐标和选区截图按钮
+        ttk.Button(region_frame, text="拾取坐标").grid(row=0, column=4, **pad)
+        ttk.Button(region_frame, text="选区截图").grid(row=1, column=4, **pad)
+
+        # 1.4 坐标转换输出显示标签
+        size_lbl = ttk.Label(region_frame, textvariable=self.var_size, foreground="#555555", anchor="w")
+        size_lbl.grid(row=2, column=0, columnspan=5, sticky='w', padx=5, pady=(8, 0))
+
+        # 2. ---------- 保存区 ----------
+        save_frame = ttk.LabelFrame(main_w, text="保存区", padding=10)
+        save_frame.pack(fill='x', pady=(6, 0))
+        save_frame.columnconfigure(1, weight=1)
+
+        # 2.1 保存目录
+        path_1 = ttk.Label(save_frame, text="保存目录")
+        path_2 = ttk.Entry(save_frame)
+        path_3 = ttk.Button(save_frame, text="选择目录")
+
+        path_1.grid(row=0, column=0, sticky="w", pady=(0, 4))
+        path_2.grid(row=0, column=1, sticky="ew", padx=6, pady=(0, 4))
+        path_3.grid(row=0, column=2, pady=(0, 4))
+
+        # 2.2 文件名
+        file_1 = ttk.Label(save_frame, text="文件名")
+        file_2 = ttk.Entry(save_frame)
+        file_3 = ttk.Label(save_frame, text="默认 .png", foreground="#888888")
+
+        file_1.grid(row=1, column=0, sticky="w")
+        file_2.grid(row=1, column=1, sticky="ew", padx=6)
+        file_3.grid(row=1, column=2, sticky="w")
+
+        # 3. ------------- 截图 + 打开文件 + 清空日志 -------------
+        btn_frame = ttk.Frame(main_w, padding=10)
+        btn_frame.pack(fill='x', pady=(0, 8))
+
+        btn_1 = ttk.Button(btn_frame, text="截图")
+        btn_2 = ttk.Button(btn_frame, text="打开文件")
+        btn_3 = ttk.Button(btn_frame, text="清空日志")
+
+        btn_1.pack(side="left", fill='x', expand=True, padx=(0, 6))
+        btn_2.pack(side="left", padx=(0, 6))
+        btn_3.pack(side="left")
+
+        # 4. ------------- 模版匹配 -------------
+        match_frame = ttk.LabelFrame(main_w, text="模版匹配", padding=10)
+        match_frame.pack(fill='x', pady=(8, 0))
+        match_frame.columnconfigure(0, weight=1)
+
+        match_1 = ttk.Entry(match_frame)
+        match_2 = ttk.Button(match_frame, text="选择模板", width=8)
+        match_3 = ttk.Button(match_frame, text="查看匹配分数")
+
+        match_1.grid(row=0, column=0, sticky="ew", padx=(0, 6))
+        match_2.grid(row=0, column=1)
+        match_3.grid(row=1, column=0, columnspan=2, sticky="ew", pady=(6, 0))
+
+        # 5. ------------- 日志区 -------------
+        log_frame = ttk.LabelFrame(main_w, text="日志区", padding=10)
+        log_frame.pack(fill='both', expand=True)
+        log_frame.columnconfigure(0, weight=1)
+
+        self.txt_log = tk.Text(
+            log_frame,
+            height=7, width=38,
+            state="disabled",
+            wrap="word",
+        )
+        self.txt_log.grid(row=0, column=0, sticky="nsew")
+
+        # 状态栏
+        status_row = ttk.Frame(main_w, padding=10)
+        status_row.pack(fill='x', expand=True)
+        status_row.columnconfigure(0, weight=1)
+
+        ttk.Label(
+            status_row,
+            textvariable=self.var_status,
+            foreground="#0a7a4a"
+        ).grid(row=0, column=0, sticky="w")
+
+        ttk.Checkbutton(
+            status_row,
+            text="窗口顶置",
+            variable=self.var_topmost,
+        ).grid(row=0, column=1, sticky="e")
+
+    def _validate_coord(self, proposed: str) -> bool:
+        """Entry 输入校验：
+
+        - proposed == ""：允许用户把输入框全删掉（清空）。
+        - proposed.isascii()：防止用户输入全角数字（比如中文输入法下的 １２３４），因为后面的 int() 解析可能会崩溃或行为异常。
+        - proposed.isdigit()：必须是纯数字。
+        - len(proposed) <= 4: 限制最大长度为 4（对应 0~9999）。
+
+        返回 False 时 Tk 直接拒绝这次输入（键盘输入和粘贴都拦）。
+        注意：本函数绝不能抛异常，否则 Tk 会永久关闭该控件的校验。
+        """
+        return proposed == "" or (
+                proposed.isascii() and proposed.isdigit() and len(proposed) <= 4
+        )
+
+
+def main():
+    root = tk.Tk()
+    app = ScreenshotApp(root)
+    root.mainloop()
+
+
+if __name__ == "__main__":
+    main()
