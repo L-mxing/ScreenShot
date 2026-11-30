@@ -1,12 +1,8 @@
-import os
-import sys
+
 import tkinter as tk
 from tkinter import ttk
 
-_HERE = os.path.dirname(os.path.abspath(__file__))  # 当前文件所在目录
-# 检查当前目录是否在 sys.path 中，如果不在，则添加到 sys.path 中
-if _HERE not in sys.path:
-    sys.path.insert(0, _HERE)
+from screenshot_tool import transform_pos
 
 
 class ScreenshotApp:
@@ -27,13 +23,23 @@ class ScreenshotApp:
         self.var_y2 = tk.StringVar(value="")
 
         # 坐标转换输出标签变量
-        self.var_size = tk.StringVar(value="坐标转换：--")
+        self.var_size = tk.StringVar(value="坐标转换：-- （请输入坐标）")
 
         # 状态栏变量
         self.var_status = tk.StringVar(value="就绪")
         self.var_topmost = tk.BooleanVar(value=False)
 
         self._build_ui()
+
+        # ---------- 坐标变化时实时刷新尺寸提示 ----------
+        # 保存 (var, mode, cbname)，cbname 是 trace_remove 的唯一凭证。
+        self._coord_traces = []
+        for var in (self.var_x1, self.var_y1, self.var_x2, self.var_y2):
+            cbname = var.trace_add("write", self._on_coord_changed)
+            self._coord_traces.append((var, "write", cbname))
+
+        # 初始化一次，让提示与变量初值一致。
+        self._update_size()
 
     # ================= 界面构建 =================
     def _build_ui(self):
@@ -48,7 +54,7 @@ class ScreenshotApp:
 
         # 输入坐标校验
         coord_vcmd = (self.root.register(self._validate_coord), "%P")
-
+        # 1.1 创建坐标输入框函数
         def coord_entry(var):
             return ttk.Entry(
                 region_frame, textvariable=var, width=5,
@@ -58,17 +64,19 @@ class ScreenshotApp:
         e_x1, e_y1 = coord_entry(self.var_x1), coord_entry(self.var_y1)
         e_x2, e_y2 = coord_entry(self.var_x2), coord_entry(self.var_y2)
 
-        # 1.1 坐标标签
+        # 输入框布局
+        e_x1.grid(row=1, column=0, **pad)
+        e_y1.grid(row=1, column=1, **pad)
+        e_x2.grid(row=1, column=2, **pad)
+        e_y2.grid(row=1, column=3, **pad)
+
+        # 1.2 坐标标签
         ttk.Label(region_frame, text="X1").grid(row=0, column=0, **pad)
         ttk.Label(region_frame, text="Y1").grid(row=0, column=1, **pad)
         ttk.Label(region_frame, text="X2").grid(row=0, column=2, **pad)
         ttk.Label(region_frame, text="Y2").grid(row=0, column=3, **pad)
 
-        # 1.2 输入框
-        e_x1.grid(row=1, column=0, **pad)
-        e_y1.grid(row=1, column=1, **pad)
-        e_x2.grid(row=1, column=2, **pad)
-        e_y2.grid(row=1, column=3, **pad)
+
 
         # 1.3 拾取坐标和选区截图按钮
         ttk.Button(region_frame, text="拾取坐标").grid(row=0, column=4, **pad)
@@ -156,6 +164,7 @@ class ScreenshotApp:
             variable=self.var_topmost,
         ).grid(row=0, column=1, sticky="e")
 
+    # ========================= 校验区 ========================
     def _validate_coord(self, proposed: str) -> bool:
         """Entry 输入校验：
 
@@ -170,6 +179,63 @@ class ScreenshotApp:
         return proposed == "" or (
                 proposed.isascii() and proposed.isdigit() and len(proposed) <= 4
         )
+
+    def _read_coords(self, allow_empty: bool = False):
+        """读取并校验坐标。
+
+        - allow_empty=False：任意一项为空 → ValueError（提交时用）
+        - allow_empty=True ：任意一项为空 → 返回 None（实时预览用）
+
+        合法时返回 (x1, y1, x2, y2)，否则抛 ValueError。
+        """
+        vars_ = (self.var_x1, self.var_y1, self.var_x2, self.var_y2)
+        raw = [v.get().strip() for v in vars_]
+
+        if any(s == "" for s in raw):
+            if allow_empty:
+                return None
+            raise ValueError("坐标不能为空")
+        try:
+            return tuple(int(float(s)) for s in raw)
+        except (ValueError, OverflowError):   # inf / nan 抛的是 OverflowError
+            raise ValueError("坐标需为数字") from None
+
+    # ========================= 校验区 ========================
+
+
+    # ================= 坐标追踪 =================
+    def _on_coord_changed(self, *_):
+        """坐标变量 trace 回调。
+
+        Tk 会以 (varname, index, mode) 三个位置参数调用，
+        这里用 *_ 全部吞掉，不关心具体内容。
+        """
+        self._update_size()
+
+    # =============== 更新坐标转换标签 ===============
+    def _update_size(self):
+        """
+        坐标转换
+
+        - 调用 transform_pos 函数得到转换后的坐标
+        - 坐标格式：{"left": left, "top": top, "width": width, "height": height}
+        """
+        try:
+            coords = self._read_coords(allow_empty=True)
+        except ValueError as e:
+            self.var_size.set(f"坐标转换：{e}")
+            return
+        if coords is None:
+            self.var_size.set("坐标转换：-- （请输入坐标）")
+            return
+
+        x1, y1, x2, y2 = coords
+        region = transform_pos(x1, y1, x2, y2)
+        self.var_size.set(
+            f"坐标转换：x0: {region['left']}, y0: {region['top']}, 宽: {region['width']}, 高: {region['height']}"
+        )
+
+
 
 
 def main():
