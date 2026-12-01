@@ -1,5 +1,6 @@
-
 import tkinter as tk
+from collections.abc import Sequence
+from datetime import datetime
 from tkinter import ttk
 
 from screenshot_tool import transform_pos
@@ -27,7 +28,7 @@ class ScreenshotApp:
 
         # 状态栏变量
         self.var_status = tk.StringVar(value="就绪")
-        self.var_topmost = tk.BooleanVar(value=False)
+        self.var_topmost = tk.BooleanVar(value=False)  # 窗口顶置变量
 
         self._build_ui()
 
@@ -40,6 +41,7 @@ class ScreenshotApp:
 
         # 初始化一次，让提示与变量初值一致。
         self._update_size()
+        self._center()
 
     # ================= 界面构建 =================
     def _build_ui(self):
@@ -54,6 +56,7 @@ class ScreenshotApp:
 
         # 输入坐标校验
         coord_vcmd = (self.root.register(self._validate_coord), "%P")
+
         # 1.1 创建坐标输入框函数
         def coord_entry(var):
             return ttk.Entry(
@@ -70,13 +73,14 @@ class ScreenshotApp:
         e_x2.grid(row=1, column=2, **pad)
         e_y2.grid(row=1, column=3, **pad)
 
+        # 方向键在四个坐标框之间跳（顺序必须和界面从左到右一致）
+        self._bind_coord_navigation([e_x1, e_y1, e_x2, e_y2])
+
         # 1.2 坐标标签
         ttk.Label(region_frame, text="X1").grid(row=0, column=0, **pad)
         ttk.Label(region_frame, text="Y1").grid(row=0, column=1, **pad)
         ttk.Label(region_frame, text="X2").grid(row=0, column=2, **pad)
         ttk.Label(region_frame, text="Y2").grid(row=0, column=3, **pad)
-
-
 
         # 1.3 拾取坐标和选区截图按钮
         ttk.Button(region_frame, text="拾取坐标").grid(row=0, column=4, **pad)
@@ -162,10 +166,12 @@ class ScreenshotApp:
             status_row,
             text="窗口顶置",
             variable=self.var_topmost,
+            command=self._toggle_topmost
         ).grid(row=0, column=1, sticky="e")
 
     # ========================= 校验区 ========================
-    def _validate_coord(self, proposed: str) -> bool:
+    @staticmethod
+    def _validate_coord(proposed: str) -> bool:
         """Entry 输入校验：
 
         - proposed == ""：允许用户把输入框全删掉（清空）。
@@ -197,11 +203,10 @@ class ScreenshotApp:
             raise ValueError("坐标不能为空")
         try:
             return tuple(int(float(s)) for s in raw)
-        except (ValueError, OverflowError):   # inf / nan 抛的是 OverflowError
+        except (ValueError, OverflowError):  # inf / nan 抛的是 OverflowError
             raise ValueError("坐标需为数字") from None
 
     # ========================= 校验区 ========================
-
 
     # ================= 坐标追踪 =================
     def _on_coord_changed(self, *_):
@@ -235,7 +240,63 @@ class ScreenshotApp:
             f"坐标转换：x0: {region['left']}, y0: {region['top']}, 宽: {region['width']}, 高: {region['height']}"
         )
 
+    # ================= 内部工具 =================
+    def _center(self):
+        """把窗口摆到任意分辨率屏幕偏上的位置：水平居中，垂直大约在上三分之一处。"""
+        self.root.update_idletasks()  # 更新窗口大小
+        w, h = self.root.winfo_width(), self.root.winfo_height()
+        sw, sh = self.root.winfo_screenwidth(), self.root.winfo_screenheight()
+        self.root.geometry(f"+{(sw - w) // 2}+{max((sh - h) // 3, 0)}")
 
+    def _log(self, msg: str):
+        """往日志区写一行，行首带时间戳（方便对照每次操作发生的时刻）。"""
+        stamp = datetime.now().strftime("[%H:%M:%S]")
+        self.txt_log.configure(state="normal")
+        self.txt_log.insert("end", f"{stamp} {msg}\n")
+        self.txt_log.see("end")
+        self.txt_log.configure(state="disabled")
+
+    def _clear_log(self):
+        """清空日志区。
+
+        Text 平时是 disabled（防止用户误敲），所以改内容前后要自己开关一遍。
+        """
+        self.txt_log.configure(state="normal")
+        self.txt_log.delete("1.0", "end")
+        self.txt_log.configure(state="disabled")
+
+    def _toggle_topmost(self):
+        """窗口置顶"""
+        try:
+            self.root.attributes("-topmost", self.var_topmost.get())
+            self._log(f"窗口置顶已{'开启' if self.var_topmost.get() else '关闭'}")
+        except tk.TclError as exc:
+            self._log(f"✗ 置顶设置失败：{exc}")
+
+    @staticmethod
+    def _bind_coord_navigation(entries: Sequence[tk.Entry]) -> None:
+        """让方向键能在四个坐标框之间跳。 ..."""
+        count = len(entries)
+
+        def jump(index: int) -> str:
+            target = entries[index % count]
+            target.focus_set()
+            target.selection_range(0, "end")
+            return "break"
+
+        for i, entry in enumerate(entries):
+            entry.bind("<Down>", lambda _e, j=i: jump(j + 1))
+            entry.bind("<Up>", lambda _e, j=i: jump(j - 1))
+            entry.bind("<Right>", lambda e, j=i: (
+                jump(j + 1)
+                if e.widget.index("insert") >= len(e.widget.get())
+                else None
+            ))
+            entry.bind("<Left>", lambda e, j=i: (
+                jump(j - 1)
+                if e.widget.index("insert") <= 0
+                else None
+            ))
 
 
 def main():
